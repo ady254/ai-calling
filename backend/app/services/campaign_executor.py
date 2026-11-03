@@ -42,12 +42,22 @@ logger = logging.getLogger(__name__)
 _CAMPAIGN_STATUS_KEY = "campaign:status:{campaign_id}"
 _RESOLUTION_CHANNEL = "campaign:resolution:{campaign_id}:{contact_id}"
 
+# Shared connection kwargs that prevent "Connection closed by server" errors
+# caused by idle TCP connections being dropped by firewalls, NAT routers, or
+# managed Redis providers (e.g. Upstash) that aggressively reap idle sockets.
+_REDIS_CONN_KWARGS = {
+    "socket_keepalive": True,
+    "health_check_interval": 30,
+    "retry_on_timeout": True,
+    "socket_connect_timeout": 5,
+}
+
 
 async def _notify_contact_resolution(campaign_id: UUID, contact_id: UUID, status: str) -> None:
     """Publish resolution event to Redis Pub/Sub to wake waiting workers immediately without DB polling."""
     try:
         import redis.asyncio as aioredis
-        client = aioredis.from_url(settings.REDIS_URL)
+        client = aioredis.from_url(settings.REDIS_URL, **_REDIS_CONN_KWARGS)
         channel = _RESOLUTION_CHANNEL.format(campaign_id=str(campaign_id), contact_id=str(contact_id))
         await client.publish(channel, status)
         await client.aclose()
@@ -57,7 +67,10 @@ async def _notify_contact_resolution(campaign_id: UUID, contact_id: UUID, status
 
 def _parse_redis_settings() -> RedisSettings:
     """Parse REDIS_URL from settings into an ARQ RedisSettings object (handles redis:// and rediss:// with SSL)."""
-    return RedisSettings.from_dsn(settings.REDIS_URL)
+    rs = RedisSettings.from_dsn(settings.REDIS_URL)
+    rs.conn_retries = 5
+    rs.conn_retry_delay = 2
+    return rs
 
 
 async def _get_redis_pool() -> arq.ArqRedis:
@@ -426,7 +439,7 @@ async def _wait_for_contact_resolution(
     channel_name = _RESOLUTION_CHANNEL.format(campaign_id=str(campaign_id), contact_id=str(contact_id))
     try:
         import redis.asyncio as aioredis
-        client = aioredis.from_url(settings.REDIS_URL)
+        client = aioredis.from_url(settings.REDIS_URL, **_REDIS_CONN_KWARGS)
         pubsub = client.pubsub()
         await pubsub.subscribe(channel_name)
 

@@ -36,7 +36,10 @@ logger = logging.getLogger("worker")
 
 def parse_redis_url(url: str) -> RedisSettings:
     """Parse a redis:// or rediss:// URL into an ARQ RedisSettings object with SSL support."""
-    return RedisSettings.from_dsn(url)
+    rs = RedisSettings.from_dsn(url)
+    rs.conn_retries = 5
+    rs.conn_retry_delay = 2
+    return rs
 
 
 async def startup(ctx: dict) -> None:
