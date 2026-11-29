@@ -22,7 +22,7 @@ the pack.
 
 ## Stages at a glance
 
-| # | Stage | Owner | Typical time | Exit criteria |
+| # | Stage | Owner | Typical time | Exit criteria 
 |---|-------|-------|--------------|---------------|
 | 0 | Qualify & contract | Sales | — | Use case, volume, compliance posture known |
 | 1 | Provision | Us | 5 min | Credentials issued, number assigned |
