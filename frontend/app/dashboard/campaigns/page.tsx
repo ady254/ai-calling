@@ -22,8 +22,9 @@ export default function CampaignsPage() {
 
     // Poll progress for active/running campaigns
     const pollProgress = useCallback(async () => {
+        if (!Array.isArray(campaigns) || campaigns.length === 0) return;
         const activeCampaigns = campaigns.filter(
-            c => ["active", "scheduled"].includes(c.status)
+            c => c && ["active", "scheduled"].includes(c.status)
         );
 
         for (const campaign of activeCampaigns) {
@@ -109,6 +110,8 @@ export default function CampaignsPage() {
         }
     };
 
+    const safeCampaigns = Array.isArray(campaigns) ? campaigns : [];
+
     return (
         <div className="w-full">
             <header className="mb-10 w-full flex justify-between items-end">
@@ -125,12 +128,12 @@ export default function CampaignsPage() {
             </header>
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mt-4">
-                {campaigns.length === 0 ? (
+                {safeCampaigns.length === 0 ? (
                     <div className="col-span-full py-12 text-center text-slate-500 bg-white rounded-2xl border border-slate-100">
                         No campaigns found. Create your first campaign to get started.
                     </div>
                 ) : (
-                    campaigns.map((campaign) => {
+                    safeCampaigns.map((campaign) => {
                         const statusConfig = getStatusConfig(campaign.status);
                         const StatusIcon = statusConfig.icon;
                         const progress = progressMap[campaign.id];
@@ -208,7 +211,7 @@ export default function CampaignsPage() {
                                             <span className="font-medium">{campaign.contact_count || 0} Contacts</span>
                                         </div>
                                         <div className="text-xs text-slate-400">
-                                            {new Date(campaign.created_at).toLocaleDateString()}
+                                            {campaign.created_at ? new Date(campaign.created_at).toLocaleDateString() : "Just now"}
                                         </div>
                                     </div>
 

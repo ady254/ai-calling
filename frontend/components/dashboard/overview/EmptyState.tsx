@@ -18,7 +18,7 @@ export default function EmptyState() {
         Create your first campaign to start making AI calls, tracking performance, and generating business pipeline in real time.
       </p>
       
-      <Link href="/dashboard/campaigns" passHref>
+      <Link href="/dashboard/campaigns/create">
         <Button variant="primary" size="md" className="flex items-center gap-2">
           <Plus className="w-4 h-4" />
           <span>Create Campaign</span>

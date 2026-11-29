@@ -11,9 +11,11 @@ export const useCampaigns = () => {
         setLoading(true);
         try {
             const res = await getCampaigns();
-            setCampaigns(res.data);
+            const list = Array.isArray(res.data) ? res.data : [];
+            setCampaigns(list);
             setError(null);
         } catch (err: any) {
+            setCampaigns([]);
             setError(err.message || "Failed to fetch campaigns");
         } finally {
             setLoading(false);
