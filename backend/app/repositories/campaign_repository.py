@@ -13,6 +13,7 @@ from sqlalchemy import delete as sa_delete, func, select, update as sa_update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.call_log import CallLog
 from app.models.campaign import Campaign, CampaignStatus
 from app.models.campaign_contact import CampaignContact, CampaignContactStatus
 from app.repositories.base import BaseRepository
@@ -69,7 +70,37 @@ class CampaignRepository(BaseRepository[Campaign]):
             .limit(limit)
         )
         result = await self._session.execute(stmt)
-        return [self._row_to_out(c, cnt) for c, cnt in result.all()]
+        campaigns = [self._row_to_out(c, cnt) for c, cnt in result.all()]
+        if not campaigns:
+            return campaigns
+
+        campaign_ids = [c.id for c in campaigns]
+        stats_stmt = (
+            select(
+                CallLog.campaign_id,
+                func.count(CallLog.id).label("calls_count"),
+                func.avg(func.nullif(CallLog.duration, 0)).label("avg_duration_seconds"),
+                func.max(CallLog.created_at).label("last_run_at"),
+            )
+            .where(
+                CallLog.business_id == business_id,
+                CallLog.campaign_id.in_(campaign_ids),
+            )
+            .group_by(CallLog.campaign_id)
+        )
+        stats_rows = (await self._session.execute(stats_stmt)).all()
+        stats_by_campaign = {row.campaign_id: row for row in stats_rows}
+
+        for out in campaigns:
+            st = stats_by_campaign.get(out.id)
+            if st:
+                out.calls_count = int(st.calls_count or 0)
+                out.avg_duration_seconds = (
+                    float(st.avg_duration_seconds) if st.avg_duration_seconds is not None else None
+                )
+                out.last_run_at = st.last_run_at
+
+        return campaigns
 
     # ── Write helpers ────────────────────────────────────────────────────
 

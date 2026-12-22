@@ -19,6 +19,7 @@ from app.schemas.analytics_schema import CampaignAnalytics, CallDetailOut
 from app.core.rate_limit import limiter
 from app.services import analytics_service
 from app.services.call_service import start_call, fetch_call_recording_bytes
+from app.services.campaign_calls_service import CampaignCallsResponse, CampaignCallsService
 from app.services.campaign_executor import (
     start_campaign_execution,
     pause_campaign_execution,
@@ -134,6 +135,17 @@ async def campaign_analytics(
     """Per-campaign analytics computed via analytics service."""
     business = await get_user_business(db, user_id)
     return await analytics_service.get_campaign_analytics(db, campaign_id, business.id)
+
+
+@router.get("/campaign/{campaign_id}/calls", response_model=CampaignCallsResponse)
+async def campaign_calls(
+    campaign_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    user_id: str = Depends(get_current_user),
+) -> CampaignCallsResponse:
+    """Real campaign settings, summary metrics, and call logs for the campaign view."""
+    business = await get_user_business(db, user_id)
+    return await CampaignCallsService(db).get_campaign_calls(campaign_id, business.id)
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━

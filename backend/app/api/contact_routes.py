@@ -106,7 +106,6 @@ async def list_contacts_crm(
     for c in contacts:
         cid = str(c.id)
         cl = last_call.get(cid)
-        insights = c.ai_insights or {}
         result.append({
             "id": cid,
             "name": c.name,
@@ -117,16 +116,15 @@ async def list_contacts_crm(
             "leadScore": c.lead_score or 0,
             "status": c.pipeline_stage or "new",
             "lastContact": cl.created_at.isoformat() if cl and cl.created_at else None,
-            "assignedAgent": insights.get("assigned_agent", "Unassigned"),
+            "assignedAgent": "Unassigned",
             "nextAction": (cl.follow_up if cl and cl.follow_up else "First call"),
             "tags": [t.strip() for t in (c.tags or "").split(",") if t.strip()],
             "assignedCampaign": campaign_of.get(cid, "Unassigned"),
             "lastCallSummary": (cl.summary if cl and cl.summary else "No calls yet."),
-            "sentiment": insights.get("sentiment", "Neutral"),
-            "nextFollowUp": insights.get("next_follow_up", "Not scheduled"),
+            "nextFollowUp": "Not scheduled",
             "notes": ([{"id": "n1", "text": c.notes, "time": ""}] if c.notes else []),
-            "conversionProbability": insights.get("conversion_probability", c.lead_score or 0),
-            "aiRecommendations": insights.get("recommendations", []),
+            "conversionProbability": c.lead_score or 0,
+            "aiRecommendations": [],
         })
     return result
 

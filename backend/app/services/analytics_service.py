@@ -25,8 +25,6 @@ from app.schemas.analytics_schema import (
     CampaignHeaderAnalytics,
     CampaignProgressAnalytics,
     CampaignSettingsAnalytics,
-    FunnelStep,
-    IntelligenceItem,
     KPIItem,
     RecentCallItem,
     TimelineEvent,
@@ -85,14 +83,6 @@ def _relative_time(dt: Optional[datetime]) -> str:
     return f"{hrs // 24}d ago"
 
 
-def _sentiment_tone(s: Optional[str]) -> str:
-    s = (s or "").lower()
-    if s == "positive":
-        return "positive"
-    if s == "negative":
-        return "negative"
-    return "neutral"
-
 
 # ── Analytics Service Functions ────────────────────────────────────────
 
@@ -128,17 +118,6 @@ async def get_campaign_analytics(
         )
     ).scalars().all()
 
-    outcome_counts: Dict[str, int] = {}
-    for log in logs:
-        if log.outcome:
-            outcome_counts[log.outcome] = outcome_counts.get(log.outcome, 0) + 1
-    appointments = outcome_counts.get("confirmed", 0)
-    interested = (
-        appointments
-        + outcome_counts.get("rescheduled", 0)
-        + outcome_counts.get("callback_requested", 0)
-    )
-
     contacts = (
         await db.execute(
             select(Contact)
@@ -146,37 +125,20 @@ async def get_campaign_analytics(
             .where(CampaignContact.campaign_id == campaign_id)
         )
     ).scalars().all()
-    qualified = sum(1 for c in contacts if (c.lead_score or 0) >= 75)
-    converted = sum(1 for c in contacts if c.pipeline_stage == "won")
     contacts_by_id = {str(c.id): c for c in contacts}
 
-    answered = completed
-    conversion_rate = round(qualified / answered * 100, 1) if answered > 0 else 0.0
     success_rate = round(completed / (completed + failed) * 100) if (completed + failed) > 0 else 0
-    est_pipeline = appointments * 4000
 
     kpis = [
-        KPIItem(id="calls-completed", title="Calls Completed", value=completed, subLabel="Total answered", changeType="positive", icon="calls-completed"),
+        KPIItem(id="total-contacts", title="Total Contacts", value=total_contacts, subLabel=f"{pending} pending", changeType="neutral", icon="total-contacts"),
+        KPIItem(id="calls-completed", title="Calls Completed", value=completed, subLabel=f"{success_rate}% success rate", changeType="positive", icon="calls-completed"),
         KPIItem(id="calls-in-progress", title="Calls In Progress", value=calling, subLabel="Currently active", changeType="neutral", icon="in-progress"),
-        KPIItem(id="qualified-leads", title="Qualified Leads", value=qualified, subLabel="Lead Score >75", changeType="neutral", icon="qualified"),
-        KPIItem(id="appointments-booked", title="Appointments Booked", value=appointments, subLabel="Confirmed", changeType="neutral", icon="appointments"),
-        KPIItem(id="conversion-rate", title="Conversion Rate", value=f"{conversion_rate}%", subLabel="Answered → Qualified", changeType="neutral", icon="conversion"),
-        KPIItem(id="estimated-pipeline", title="Estimated Pipeline", value=f"${est_pipeline:,}", subLabel="Generated opportunities", changeType="positive", icon="pipeline", isHero=True),
-    ]
-
-    funnel = [
-        FunnelStep(id="uploaded", label="Uploaded", value=total_contacts),
-        FunnelStep(id="answered", label="Answered", value=answered),
-        FunnelStep(id="interested", label="Interested", value=interested),
-        FunnelStep(id="qualified", label="Qualified", value=qualified),
-        FunnelStep(id="appointments", label="Appointments", value=appointments),
-        FunnelStep(id="converted", label="Converted", value=converted),
+        KPIItem(id="failed-calls", title="Failed Calls", value=failed, subLabel="Unanswered or failed", changeType="negative" if failed > 0 else "neutral", icon="failed"),
     ]
 
     recent_calls: List[RecentCallItem] = []
     for log in logs[:8]:
         c = contacts_by_id.get(str(log.contact_id))
-        insights = (c.ai_insights or {}) if c else {}
         recent_calls.append(
             RecentCallItem(
                 id=str(log.id),
@@ -184,7 +146,6 @@ async def get_campaign_analytics(
                 duration=_fmt_duration(log.duration),
                 outcome=_OUTCOME_TO_RECENT.get(log.outcome, "Qualified") if log.outcome else "Voicemail",
                 leadScore=(c.lead_score if c else 0) or 0,
-                sentiment=insights.get("sentiment", "Neutral"),
                 nextAction=log.follow_up or "Follow-up",
             )
         )
@@ -192,7 +153,7 @@ async def get_campaign_analytics(
     timeline: List[TimelineEvent] = []
     for log in logs[:6]:
         if log.outcome == "confirmed":
-            title, ttype = "Appointment booked", "success"
+            title, ttype = "Outcome confirmed", "success"
         elif log.outcome in ("callback_requested", "rescheduled"):
             title, ttype = "Customer requested callback", "warning"
         elif log.status == "completed":
@@ -213,7 +174,6 @@ async def get_campaign_analytics(
             updatedAt=campaign.updated_at.isoformat() if campaign.updated_at else None,
         ),
         kpis=kpis,
-        funnel=funnel,
         progress=CampaignProgressAnalytics(
             completed=completed,
             total=total_contacts,
@@ -263,12 +223,7 @@ async def get_call_detail(
             await db.execute(select(Campaign).filter(Campaign.id == log.campaign_id))
         ).scalar_one_or_none()
 
-    insights = (contact.ai_insights or {}) if contact else {}
     lead_score = contact.lead_score if contact else None
-    sentiment = insights.get("sentiment", "Neutral")
-    buying_intent = insights.get("buying_intent", "Medium")
-    decision_maker = insights.get("decision_maker", "Unknown")
-    conv_prob = insights.get("conversion_probability")
 
     if log.outcome == "confirmed":
         appointment = "Booked"
@@ -316,21 +271,8 @@ async def get_call_detail(
 
     kpis = [
         KPIItem(id="lead-score", label="Lead Score", value=f"{lead_score} / 100" if lead_score is not None else "—", hint="Contact score", tone="accent", icon="lead-score"),
-        KPIItem(id="buying-intent", label="Buying Intent", value=buying_intent, tone="positive" if buying_intent == "High" else "neutral", icon="buying-intent"),
-        KPIItem(id="sentiment", label="Sentiment", value=sentiment, tone=_sentiment_tone(sentiment), icon="sentiment"),
-        KPIItem(id="decision-maker", label="Decision Maker", value=decision_maker, tone="neutral", icon="decision-maker"),
-        KPIItem(id="appointment", label="Appointment", value=appointment, tone="positive" if appointment == "Booked" else "neutral", icon="appointment"),
+        KPIItem(id="appointment", label="Outcome", value=appointment, tone="positive" if appointment == "Booked" else "neutral", icon="appointment"),
         KPIItem(id="next-action", label="Next Action", value=next_action[:40], tone="neutral", icon="next-action"),
-    ]
-
-    intelligence = [
-        IntelligenceItem(id="i-lead", label="Lead Score", value=str(lead_score) if lead_score is not None else "—", tone="accent", progress=lead_score),
-        IntelligenceItem(id="i-intent", label="Buying Intent", value=buying_intent, tone="positive" if buying_intent == "High" else "neutral"),
-        IntelligenceItem(id="i-budget", label="Estimated Budget", value=insights.get("estimated_budget", "—"), tone="neutral"),
-        IntelligenceItem(id="i-dm", label="Decision Maker", value=decision_maker, tone="neutral"),
-        IntelligenceItem(id="i-timeline", label="Expected Closing", value=insights.get("closing_timeline", "—"), tone="neutral"),
-        IntelligenceItem(id="i-risk", label="Risk Level", value=insights.get("risk_level", "—"), tone="neutral"),
-        IntelligenceItem(id="i-quality", label="Conversation Quality", value=f"{conv_prob}%" if conv_prob is not None else "—", tone="accent", progress=conv_prob),
     ]
 
     return CallDetailOut(
@@ -344,7 +286,6 @@ async def get_call_detail(
             date=log.created_at.isoformat() if log.created_at else None,
         ),
         kpis=kpis,
-        intelligence=intelligence,
         recording=recording,
         summary=summary,
         transcript=transcript_segments,

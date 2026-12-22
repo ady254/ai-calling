@@ -3,7 +3,7 @@ import logging
 import json
 import aiohttp
 from dotenv import load_dotenv
-from livekit.agents import AgentSession, Agent, JobContext, WorkerOptions, cli, TurnHandlingOptions
+from livekit.agents import AgentSession, Agent, JobContext, JobProcess, WorkerOptions, cli, TurnHandlingOptions
 from livekit.agents.voice.room_io import RoomInputOptions, RoomOptions
 from livekit.plugins import silero
 import os
@@ -33,12 +33,15 @@ ELEVENLABS_VOICE_ID = os.getenv("ELEVENLABS_VOICE_ID", "qtqlHrXyBpEXHx2JBPgx")
 ELEVENLABS_MODEL = os.getenv("ELEVENLABS_MODEL", "eleven_flash_v2_5")
 # stability/similarity/style/speed should MATCH what you tuned in the ElevenLabs
 # dashboard for this voice — otherwise it sounds different from your preview.
-ELEVENLABS_STABILITY = float(os.getenv("ELEVENLABS_STABILITY", "0.60"))
-ELEVENLABS_SIMILARITY_BOOST = float(os.getenv("ELEVENLABS_SIMILARITY_BOOST", "0.82"))
+ELEVENLABS_STABILITY = float(os.getenv("ELEVENLABS_STABILITY", "0.42"))
+ELEVENLABS_SIMILARITY_BOOST = float(os.getenv("ELEVENLABS_SIMILARITY_BOOST", "0.78"))
 ELEVENLABS_STYLE = float(os.getenv("ELEVENLABS_STYLE", "0.0"))          # [0.0-1.0] exaggeration
 ELEVENLABS_SPEED = float(os.getenv("ELEVENLABS_SPEED", "1.0"))          # [0.8-1.2] talking speed
-# speaker_boost lifts voice presence but adds a little latency — turn off for speed.
-ELEVENLABS_SPEAKER_BOOST = os.getenv("ELEVENLABS_SPEAKER_BOOST", "true").lower() == "true"
+# speaker_boost lifts voice presence but adds a little latency — off by default for speed.
+ELEVENLABS_SPEAKER_BOOST = os.getenv("ELEVENLABS_SPEAKER_BOOST", "false").lower() == "true"
+# Default voice gender used for gendered languages (e.g. Hindi verbs) when the
+# campaign/agent config does not specify voice_gender explicitly.
+DEFAULT_VOICE_GENDER = os.getenv("DEFAULT_VOICE_GENDER", "female").strip().lower()
 
 # ── LLM (Gemini) ──────────────────────────────────────────────────────────
 # gemini-2.5-flash-lite is faster and has a higher free-tier request cap than
@@ -46,9 +49,27 @@ ELEVENLABS_SPEAKER_BOOST = os.getenv("ELEVENLABS_SPEAKER_BOOST", "true").lower()
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
 
 # ── Turn-taking (how long to wait after the caller stops before replying) ──
-# Lower max_delay = snappier replies; too low can cut the caller off mid-thought.
-ENDPOINTING_MIN_DELAY = float(os.getenv("ENDPOINTING_MIN_DELAY", "0.3"))
-ENDPOINTING_MAX_DELAY = float(os.getenv("ENDPOINTING_MAX_DELAY", "0.5"))
+# Lower max_delay = snappier replies; too low cuts callers off mid-thought on PSTN.
+ENDPOINTING_MIN_DELAY = float(os.getenv("ENDPOINTING_MIN_DELAY", "0.35"))
+ENDPOINTING_MAX_DELAY = float(os.getenv("ENDPOINTING_MAX_DELAY", "0.8"))
+
+# Shared aiohttp session reused across calls to avoid per-call TCP/TLS overhead.
+_http_session: aiohttp.ClientSession | None = None
+
+
+def _get_http_session() -> aiohttp.ClientSession:
+    global _http_session
+    if _http_session is None or _http_session.closed:
+        _http_session = aiohttp.ClientSession(
+            timeout=aiohttp.ClientTimeout(total=10)
+        )
+    return _http_session
+
+
+def prewarm(proc: JobProcess) -> None:
+    """Preload Silero VAD once per worker process instead of on every call."""
+    proc.userdata["vad"] = silero.VAD.load()
+    logger.info("Prewarmed Silero VAD")
 
 
 class MyAgent(Agent):
@@ -62,16 +83,16 @@ async def fetch_campaign(campaign_id: str, contact_id: str | None = None) -> dic
     try:
         headers = {"X-Internal-Key": INTERNAL_API_KEY}
         params = {"contact_id": contact_id} if contact_id else {}
-        async with aiohttp.ClientSession() as session:
-            async with session.get(
-                f"{BACKEND_URL}/agent/internal/campaign/{campaign_id}",
-                headers=headers,
-                params=params,
-            ) as resp:
-                if resp.status == 200:
-                    return await resp.json()
-                else:
-                    logger.warning(f"Campaign fetch returned {resp.status}")
+        session = _get_http_session()
+        async with session.get(
+            f"{BACKEND_URL}/agent/internal/campaign/{campaign_id}",
+            headers=headers,
+            params=params,
+        ) as resp:
+            if resp.status == 200:
+                return await resp.json()
+            else:
+                logger.warning(f"Campaign fetch returned {resp.status}")
     except Exception as e:
         logger.error(f"Failed to fetch campaign: {e}")
     return None
@@ -93,41 +114,100 @@ async def save_call_log(
 
     try:
         headers = {"X-Internal-Key": INTERNAL_API_KEY}
-        async with aiohttp.ClientSession() as session:
-            # Fix #2: Properly await the response and check status
-            async with session.post(
-                f"{BACKEND_URL}/agent/internal/call_log",
-                headers=headers,
-                json={
-                    "contact_id": contact_id,
-                    "campaign_id": campaign_id,
-                    "status": "completed",
-                    "transcript": transcript,
-                    "duration": duration,
-                },
-            ) as resp:
-                if resp.status != 200:
-                    body = await resp.text()
-                    logger.error(
-                        f"Call log save returned HTTP {resp.status}: {body}"
-                    )
-                else:
-                    logger.info("Call log saved successfully")
+        session = _get_http_session()
+        # Fix #2: Properly await the response and check status
+        async with session.post(
+            f"{BACKEND_URL}/agent/internal/call_log",
+            headers=headers,
+            json={
+                "contact_id": contact_id,
+                "campaign_id": campaign_id,
+                "status": "completed",
+                "transcript": transcript,
+                "duration": duration,
+            },
+        ) as resp:
+            if resp.status != 200:
+                body = await resp.text()
+                logger.error(
+                    f"Call log save returned HTTP {resp.status}: {body}"
+                )
+            else:
+                logger.info("Call log saved successfully")
     except Exception as e:
         logger.error(f"Failed to save call log: {e}")
 
 
-def _build_greeting(language: str, contact_name: str | None, campaign_name: str | None) -> str:
-    """Localized opening line — spoken directly via TTS before the LLM is involved,
-    so it can't rely on the LLM's language instruction to translate it."""
+def _build_greeting(
+    language: str,
+    contact_name: str | None,
+    company_name: str | None,
+    voice_gender: str = "female",
+) -> str:
+    """Localized opening line with AI disclosure and gender-matched Hindi verbs.
+
+    Spoken directly via TTS before the LLM runs, so it must match the voice's
+    gender and script directly.
+    """
+    is_female = (voice_gender or "female").strip().lower() != "male"
+    company = (company_name or "").strip() or "our team"
+    hi_verb = "रही" if is_female else "रहा"
+
     templates = {
-        "en": ("Hi {name}, I am calling about {campaign}.", "Hi, I am calling about {campaign}."),
-        "hi": ("Namaste {name}, main {campaign} ke baare mein baat karne ke liye call kar raha hoon.", "Namaste, main {campaign} ke baare mein baat karne ke liye call kar raha hoon."),
-        "ar": ("مرحباً {name}، أتصل بك بخصوص {campaign}.", "مرحباً، أتصل بك بخصوص {campaign}."),
+        "en": (
+            "Hi {name}, I'm an AI assistant calling from {company}. Is this a good time to talk?",
+            "Hi, I'm an AI assistant calling from {company}. Is this a good time to talk?",
+        ),
+        "hi": (
+            f"नमस्ते {{name}}, मैं {{company}} की तरफ से एक एआई असिस्टेंट बोल {hi_verb} हूँ। क्या अभी बात करने का सही समय है?",
+            f"नमस्ते, मैं {{company}} की तरफ से एक एआई असिस्टेंट बोल {hi_verb} हूँ। क्या अभी बात करने का सही समय है?",
+        ),
+        "ar": (
+            "مرحباً {name}، أنا مساعد ذكاء اصطناعي أتصل بك من {company}. هل هذا وقت مناسب للحديث؟",
+            "مرحباً، أنا مساعد ذكاء اصطناعي أتصل بك من {company}. هل هذا وقت مناسب للحديث؟",
+        ),
     }
     with_name, without_name = templates.get(language, templates["en"])
     template = with_name if contact_name else without_name
-    return template.format(name=contact_name, campaign=campaign_name)
+    return template.format(name=contact_name, company=company)
+
+
+def _build_phone_call_style(language: str, voice_gender: str = "female") -> str:
+    """Build concise, language-appropriate live-call speaking instructions."""
+    base = (
+        "\n\nThis is a live phone call. Reply in plain spoken sentences only: "
+        "no markdown, no asterisks, no bullet points, no parenthetical stage "
+        "directions. Keep each reply short (1-2 sentences) and conversational."
+    )
+    if language == "hi":
+        is_female = (voice_gender or "female").strip().lower() != "male"
+        gender_rule = (
+            "You are speaking with a FEMALE voice. Always use feminine first-person Hindi verbs "
+            "(for example: 'बोल रही हूँ', 'कर रही हूँ', 'बताती हूँ', 'भेज दूँगी'). Never use masculine forms like 'रहा हूँ' or 'सकता हूँ'."
+            if is_female
+            else "You are speaking with a MALE voice. Always use masculine first-person Hindi verbs "
+            "(for example: 'बोल रहा हूँ', 'कर रहा हूँ', 'बताता हूँ', 'भेज दूँगा')."
+        )
+        return (
+            base
+            + f"\n{gender_rule}\n"
+            + "Write Hindi in Devanagari script so the voice pronounces it naturally. "
+            + "Sound warm and natural like a real person on the phone — use short everyday words "
+            + "('जी', 'अच्छा', 'ठीक है', 'समझ गई/गया') instead of stiff formal Hindi."
+        )
+    if language == "ar":
+        return (
+            base
+            + "\nSpeak naturally and warmly like a real person on the phone, using short polite phrases."
+        )
+    return (
+        base
+        + "\nTalk like a real person on the phone, not a script: use contractions "
+        + "(I'm, that's, we'll), start replies with a brief natural acknowledgment "
+        + "when it fits (Sure, Got it, Okay), and vary your phrasing instead of "
+        + "reusing the same stock lines. Avoid stiff customer-service phrases like "
+        + "'That's a good question' or 'I understand your concern.'"
+    )
 
 
 async def entrypoint(ctx: JobContext):
@@ -167,29 +247,16 @@ async def entrypoint(ctx: JobContext):
                 contact_id = rest[1:1 + UUID_LEN]
             logger.info(f"Parsed from room name: campaign_id={campaign_id}, contact_id={contact_id}")
 
-    # Appended to every campaign's ai_prompt: this is a live phone call whose
-    # text is spoken by TTS verbatim, so markdown (**bold**) and stage
-    # directions (*pause*) get read aloud as literal punctuation or bloat
-    # reply length, both making speech sound unnatural and slower to start.
-    PHONE_CALL_STYLE = (
-        "\n\nThis is a live phone call. Reply in plain spoken sentences only: "
-        "no markdown, no asterisks, no bullet points, no parenthetical stage "
-        "directions. Keep each reply short (1-3 sentences) and conversational.\n\n"
-        "Talk like a real person on the phone, not a script: use contractions "
-        "(I'm, that's, we'll), start replies with a brief natural acknowledgment "
-        "when it fits (Sure, Got it, Okay), and vary your phrasing instead of "
-        "reusing the same stock lines. Avoid stiff customer-service phrases like "
-        "'That's a good question' or 'I understand your concern.'"
-    )
-
-    instructions = "You are a helpful AI assistant. Keep your answers brief." + PHONE_CALL_STYLE
     voice_id = ELEVENLABS_VOICE_ID
-    greeting = "Hello, how can I help you today?"
+    voice_gender = DEFAULT_VOICE_GENDER
+    greeting = "Hello, I'm an AI assistant. How can I help you today?"
     # These defaults are tuned to sound more natural and less robotic on live
     # phone calls. They can be overridden per campaign/agent or via env vars.
     stability = ELEVENLABS_STABILITY
     similarity_boost = ELEVENLABS_SIMILARITY_BOOST
     language = "en"
+    campaign: dict | None = None
+    raw_prompt = "You are a helpful AI assistant. Keep your answers brief."
 
     if campaign_id:
         logger.info(f"Fetching campaign config for: {campaign_id}")
@@ -198,17 +265,26 @@ async def entrypoint(ctx: JobContext):
             # ai_prompt already has {{variables}} rendered server-side
             # (see /agent/internal/campaign in the backend) using this
             # contact's custom_fields (e.g. doctor_name, appointment_date).
-            instructions = campaign.get("ai_prompt", instructions) + PHONE_CALL_STYLE
+            raw_prompt = campaign.get("ai_prompt") or raw_prompt
             if campaign.get("ai_voice"):
                 voice_id = campaign.get("ai_voice")
+            if campaign.get("voice_gender"):
+                voice_gender = str(campaign.get("voice_gender")).strip().lower()
 
             stability = campaign.get("stability", stability)
             similarity_boost = campaign.get("similarity_boost", similarity_boost)
             language = campaign.get("language") or "en"
 
-            contact_name = (campaign.get("variables") or {}).get("name")
-            campaign_name = campaign.get("campaign_name")
-            greeting = _build_greeting(language, contact_name, campaign_name)
+            variables = campaign.get("variables") or {}
+            contact_name = variables.get("name")
+            company_name = (
+                variables.get("company_name")
+                or variables.get("business_name")
+                or campaign.get("campaign_name")
+            )
+            greeting = _build_greeting(language, contact_name, company_name, voice_gender)
+
+    instructions = raw_prompt + _build_phone_call_style(language, voice_gender)
 
     # Deepgram's streaming WebSockets API does NOT support Whisper models (returns 405).
     # Deepgram nova-2 and nova-3 both support Arabic ("ar") natively!
@@ -226,9 +302,10 @@ async def entrypoint(ctx: JobContext):
     stt = stt_provider.build_stt(model="nova-3", language=language)
 
     my_agent = MyAgent(instructions=instructions)
+    vad = ctx.proc.userdata.get("vad") or silero.VAD.load()
 
     session = AgentSession(
-        vad=silero.VAD.load(),
+        vad=vad,
         stt=stt,
         llm=llm_provider.build_llm(model=GEMINI_MODEL),
         tts=tts_provider.build_tts(
@@ -264,8 +341,34 @@ async def entrypoint(ctx: JobContext):
         if role in ("user", "assistant") and text:
             label = "User" if role == "user" else "Agent"
             my_agent.transcript.append(f"{label}: {text}")
-#Check end-to-end latency for each call
 
+    # Per-turn latency logging (non-blocking, no PII / no transcript text).
+    @session.on("metrics_collected")
+    def on_metrics_collected(ev):
+        m = getattr(ev, "metrics", None)
+        if m is None:
+            return
+        metric_type = type(m).__name__
+        parts = []
+        for field in ("ttft", "ttfb", "duration", "end_of_utterance_delay", "transcription_delay"):
+            val = getattr(m, field, None)
+            if isinstance(val, (int, float)):
+                parts.append(f"{field}={val * 1000:.0f}ms")
+        if parts:
+            logger.info(f"latency[{metric_type}] " + " ".join(parts))
+
+    # Register disconnect handler BEFORE session.say so early hangups still save the call log.
+    @ctx.room.on("participant_disconnected")
+    def on_participant_disconnected(participant):
+        logger.info(f"Participant disconnected: {participant.identity}")
+        # Fix #25: get_running_loop() is the correct async-safe API
+        end_time = asyncio.get_running_loop().time()
+        duration = int(end_time - start_time)
+        full_transcript = "\n".join(my_agent.transcript)
+        logger.info(f"Saving call log. Duration={duration}s, transcript_lines={len(my_agent.transcript)}")
+        asyncio.create_task(
+            save_call_log(contact_id, campaign_id, full_transcript, duration)
+        )
 
     room_options = RoomOptions(
         audio_input=RoomInputOptions(),
@@ -280,18 +383,6 @@ async def entrypoint(ctx: JobContext):
     logger.info("Agent joined and is now listening.")
     await session.say(greeting)
 
-    @ctx.room.on("participant_disconnected")
-    def on_participant_disconnected(participant):
-        logger.info(f"Participant disconnected: {participant.identity}")
-        # Fix #25: get_running_loop() is the correct async-safe API
-        end_time = asyncio.get_running_loop().time()
-        duration = int(end_time - start_time)
-        full_transcript = "\n".join(my_agent.transcript)
-        logger.info(f"Saving call log. Duration={duration}s, transcript_lines={len(my_agent.transcript)}")
-        asyncio.create_task(
-            save_call_log(contact_id, campaign_id, full_transcript, duration)
-        )
-
 
 if __name__ == "__main__":
-    cli.run_app(WorkerOptions(entrypoint_fnc=entrypoint))
+    cli.run_app(WorkerOptions(entrypoint_fnc=entrypoint, prewarm_fnc=prewarm))

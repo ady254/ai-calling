@@ -4,225 +4,284 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { toast } from "sonner";
-import { ChevronLeft, Loader2 } from "lucide-react";
+import { Copy, Loader2, Pause, Play, RefreshCw } from "lucide-react";
 
-import CampaignHeader from "@/components/dashboard/campaign-details/CampaignHeader";
-import CampaignKPIs from "@/components/dashboard/campaign-details/CampaignKPIs";
-import CampaignProgress from "@/components/dashboard/campaign-details/CampaignProgress";
-import PerformanceChart from "@/components/dashboard/campaign-details/PerformanceChart";
-import CampaignTimeline from "@/components/dashboard/campaign-details/CampaignTimeline";
-import CampaignInsights from "@/components/dashboard/campaign-details/CampaignInsights";
-import CampaignFunnel from "@/components/dashboard/campaign-details/CampaignFunnel";
-import RecentCallsTable from "@/components/dashboard/campaign-details/RecentCallsTable";
-import CampaignSettingsCard from "@/components/dashboard/campaign-details/CampaignSettingsCard";
-import CampaignEmptyState from "@/components/dashboard/campaign-details/CampaignEmptyState";
-import ExecutiveSummary from "@/components/dashboard/overview/ExecutiveSummary";
-
-import { CampaignDetailData, CampaignRunStatus } from "@/types/campaign-details";
-import { mockCampaignDetail, emptyCampaignDetail } from "@/utils/mockCampaignDetail";
 import {
-  getCampaignAnalytics,
-  pauseCampaign,
-  startCampaign,
-  CampaignAnalyticsResponse,
-} from "@/services/campaign-service";
+  CallFilterState,
+  CampaignCallRecord,
+  CampaignCallsPayload,
+  INITIAL_CALL_FILTERS,
+} from "@/types/campaign-calls";
+import { CallFormatter } from "@/services/call-formatters";
+import { campaignCallsClient } from "@/services/campaign-calls-service";
+import CallFiltersBar from "@/components/dashboard/campaigns/CallFiltersBar";
+import CampaignCallsTable from "@/components/dashboard/campaigns/CampaignCallsTable";
+import CallDetailPanel from "@/components/dashboard/campaigns/CallDetailPanel";
+import CampaignSettingsPanel from "@/components/dashboard/campaigns/CampaignSettingsPanel";
+import StatusBadge from "@/components/dashboard/campaigns/StatusBadge";
+import Pagination, { paginateItems } from "@/components/ui/Pagination";
 
-type DataMode = "mock" | "api" | "empty";
-
-// Merge real per-campaign analytics onto the high-fidelity mock. KPIs, funnel,
-// progress, recent calls, timeline and settings become real; the performance
-// chart, AI insights and executive summary stay from mock until those are
-// computed/enriched server-side.
-function buildFromAnalytics(a: CampaignAnalyticsResponse): CampaignDetailData {
-  const base = mockCampaignDetail;
-  return {
-    ...base,
-    header: {
-      name: a.header.name,
-      status: (a.header.status as CampaignRunStatus) || "draft",
-      createdAt: a.header.createdAt ?? base.header.createdAt,
-      updatedAt: a.header.updatedAt ?? base.header.updatedAt,
-    },
-    kpis: (a.kpis as CampaignDetailData["kpis"]) ?? base.kpis,
-    funnel: (a.funnel as CampaignDetailData["funnel"]) ?? base.funnel,
-    progress: { ...base.progress, ...a.progress },
-    recentCalls: (a.recentCalls as CampaignDetailData["recentCalls"]) ?? base.recentCalls,
-    timeline: (a.timeline as CampaignDetailData["timeline"]) ?? base.timeline,
-    settings: { ...base.settings, ...(a.settings as Partial<CampaignDetailData["settings"]>) },
-  };
-}
+type DetailTab = "calls" | "settings";
+const CALLS_PAGE_SIZE = 15;
 
 export default function CampaignDetailPage() {
   const params = useParams();
   const router = useRouter();
   const campaignId = params.id as string;
 
-  // Real backend data only. (The mock/empty preview modes were removed so a
-  // client never sees fabricated campaign numbers.)
-  const [dataMode] = useState<DataMode>("api");
-  const [apiData, setApiData] = useState<CampaignDetailData | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [payload, setPayload] = useState<CampaignCallsPayload | null>(null);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [actionLoading, setActionLoading] = useState(false);
-  // Optimistic status after a pause/resume in mock/empty preview modes,
-  // where there is no backend record to re-fetch.
-  const [statusOverride, setStatusOverride] = useState<CampaignRunStatus | null>(null);
+  const [actionBusy, setActionBusy] = useState(false);
+  const [tab, setTab] = useState<DetailTab>("calls");
+  const [filters, setFilters] = useState<CallFilterState>(INITIAL_CALL_FILTERS);
+  const [page, setPage] = useState(1);
+  const [selectedCallId, setSelectedCallId] = useState<string | null>(null);
 
-  const refetch = useCallback(async () => {
+  const loadData = useCallback(async () => {
     if (!campaignId) return;
     setLoading(true);
     setError(null);
     try {
-      const res = await getCampaignAnalytics(campaignId);
-      setApiData(buildFromAnalytics(res.data));
+      const data = await campaignCallsClient.getCampaignCalls(campaignId);
+      setPayload(data);
     } catch (err: any) {
-      setError(err?.response?.data?.detail || err?.message || "Failed to load campaign analytics");
+      setError(err?.response?.data?.detail || err?.message || "Failed to load campaign");
     } finally {
       setLoading(false);
     }
   }, [campaignId]);
 
   useEffect(() => {
-    setStatusOverride(null);
-    if (dataMode === "api") refetch();
-  }, [dataMode, refetch]);
+    loadData();
+  }, [loadData]);
 
-  const data: CampaignDetailData = useMemo(() => {
-    const base =
-      dataMode === "empty"
-        ? emptyCampaignDetail
-        : dataMode === "api" && apiData
-        ? apiData
-        : mockCampaignDetail;
+  const calls = payload?.calls ?? [];
 
-    if (!statusOverride) return base;
-    return {
-      ...base,
-      header: { ...base.header, status: statusOverride, updatedAt: new Date().toISOString() },
-    };
-  }, [dataMode, apiData, statusOverride]);
-
-  const hasCalls =
-    data.progress.completed > 0 || data.header.status === "running" || data.header.status === "completed";
-
-  // Run a real campaign action; refetch when in Live mode, otherwise
-  // reflect the new status optimistically for the design preview.
-  const runAction = useCallback(
-    async (
-      action: () => Promise<unknown>,
-      optimistic: CampaignRunStatus,
-      successMsg: string,
-      failMsg: string
-    ) => {
-      if (!campaignId) return;
-      setActionLoading(true);
-      try {
-        await action();
-        if (dataMode === "api") {
-          await refetch();
-          setStatusOverride(null);
-        } else {
-          setStatusOverride(optimistic);
-        }
-        toast.success(successMsg);
-      } catch (err: any) {
-        toast.error(err?.response?.data?.detail || failMsg);
-      } finally {
-        setActionLoading(false);
-      }
-    },
-    [campaignId, dataMode, refetch]
+  const availableStatuses = useMemo(
+    () => Array.from(new Set(calls.map((c) => c.status).filter(Boolean))),
+    [calls]
   );
 
-  const handlePause = () =>
-    runAction(() => pauseCampaign(campaignId), "paused", "Campaign paused", "Failed to pause campaign");
-  const handleResume = () =>
-    runAction(() => startCampaign(campaignId), "running", "Campaign resumed", "Failed to resume campaign");
-  const handleLaunch = () =>
-    runAction(() => startCampaign(campaignId), "running", "Campaign launched", "Failed to launch campaign");
-  const handleDuplicate = () => router.push(`/dashboard/campaigns/duplicate/${campaignId}`);
-  const handleExport = () => toast.success("Report export started");
+  const availableOutcomes = useMemo(
+    () => Array.from(new Set(calls.map((c) => c.outcome).filter((v): v is string => Boolean(v)))),
+    [calls]
+  );
+
+  const filteredCalls = useMemo(
+    () => CallFormatter.filterCalls(calls, filters),
+    [calls, filters]
+  );
+
+  useEffect(() => {
+    setPage(1);
+  }, [filters]);
+
+  const pagedCalls = useMemo(
+    () => paginateItems(filteredCalls, page, CALLS_PAGE_SIZE),
+    [filteredCalls, page]
+  );
+
+  const selectedCall: CampaignCallRecord | null = useMemo(
+    () => filteredCalls.find((c) => c.id === selectedCallId) ?? null,
+    [filteredCalls, selectedCallId]
+  );
+
+  const handleToggleRun = async () => {
+    if (!payload) return;
+    setActionBusy(true);
+    try {
+      if (payload.campaign.status === "active") {
+        await campaignCallsClient.pause(campaignId);
+        toast.success("Campaign paused");
+      } else {
+        await campaignCallsClient.start(campaignId);
+        toast.success("Campaign started");
+      }
+      await loadData();
+    } catch (err: any) {
+      toast.error(err?.response?.data?.detail || "Action failed");
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleExportCsv = () => {
+    if (!payload || filteredCalls.length === 0) return;
+    const csv = CallFormatter.toCsv(filteredCalls);
+    const slug = payload.campaign.name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+    CallFormatter.triggerDownload(csv, `${slug}-calls.csv`, "text/csv;charset=utf-8");
+    toast.success("CSV exported");
+  };
+
+  if (loading) {
+    return (
+      <div className="py-24 flex items-center justify-center gap-2 text-sm text-slate-500">
+        <Loader2 className="w-4 h-4 animate-spin text-indigo-600" />
+        <span>Loading campaign…</span>
+      </div>
+    );
+  }
+
+  if (error || !payload) {
+    return (
+      <div className="max-w-lg mx-auto my-16 bg-white border border-slate-200 rounded-xl p-8 text-center space-y-4">
+        <p className="text-sm font-semibold text-slate-800">Couldn&apos;t load this campaign</p>
+        <p className="text-xs text-slate-500">{error || "Campaign not found."}</p>
+        <div className="flex items-center justify-center gap-3">
+          <Link
+            href="/dashboard/campaigns"
+            className="px-4 py-2 text-xs font-medium rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50"
+          >
+            Back to Campaigns
+          </Link>
+          <button
+            onClick={loadData}
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-lg bg-slate-900 text-white hover:bg-slate-800"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            Retry
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const { campaign, summary } = payload;
+  const metaParts: string[] = [];
+  if (campaign.objective) metaParts.push(`Purpose: ${campaign.objective}`);
+  if (campaign.language) metaParts.push(campaign.language.toUpperCase());
+  metaParts.push(`${campaign.max_retries} ${campaign.max_retries === 1 ? "attempt" : "attempts"} per lead`);
+
+  const summaryParts: string[] = [
+    `Total ${summary.total_contacts}`,
+    `Called ${summary.called}`,
+    `Completed ${summary.completed}`,
+  ];
+  if (summary.failed > 0) summaryParts.push(`Failed ${summary.failed}`);
+  if (summary.avg_duration_seconds != null) {
+    summaryParts.push(`Avg duration ${CallFormatter.formatDuration(summary.avg_duration_seconds)}`);
+  }
 
   return (
-    <div className="w-full max-w-[1600px] mx-auto space-y-8 pb-10">
+    <div className="w-full max-w-[1440px] mx-auto space-y-6 pb-10">
       {/* Breadcrumb */}
-      <Link
-        href="/dashboard/campaigns"
-        className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-400 hover:text-slate-700 transition-colors"
-      >
-        <ChevronLeft className="w-4 h-4" />
-        Campaigns
-      </Link>
+      <nav className="text-xs text-slate-500 flex items-center gap-1.5">
+        <Link href="/dashboard/campaigns" className="hover:text-slate-900 transition-colors">
+          Campaigns
+        </Link>
+        <span>/</span>
+        <span className="text-slate-700 font-medium truncate">{campaign.name}</span>
+      </nav>
 
-      {/* Header — only once real data has loaded, so no mock flashes */}
-      {apiData && (
-        <CampaignHeader
-          data={data.header}
-          busy={actionLoading}
-          onPause={handlePause}
-          onResume={handleResume}
-          onDuplicate={handleDuplicate}
-          onExport={handleExport}
-        />
-      )}
-
-      {!apiData ? (
-        loading ? (
-          <div className="w-full flex items-center justify-center py-24">
-            <div className="flex items-center gap-2 text-indigo-500 text-sm font-semibold">
-              <Loader2 className="w-4 h-4 animate-spin" />
-              <span>Loading campaign…</span>
-            </div>
+      {/* Header */}
+      <header className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
+        <div>
+          <div className="flex items-center gap-3 flex-wrap">
+            <h1 className="text-2xl font-semibold text-slate-900 tracking-tight">{campaign.name}</h1>
+            <StatusBadge value={campaign.status} />
           </div>
-        ) : (
-          <div className="w-full bg-white rounded-2xl border border-slate-200/70 p-10 text-center">
-            <p className="text-sm font-semibold text-slate-700 mb-1">Couldn&apos;t load this campaign</p>
-            <p className="text-xs text-slate-400 mb-5">
-              {error || "The backend didn't respond. Apply the DB migration and restart the API."}
-            </p>
+          <p className="text-sm text-slate-500 mt-1">{metaParts.join(" · ")}</p>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            onClick={() => router.push(`/dashboard/campaigns/duplicate/${campaign.id}`)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-sm font-medium rounded-lg bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 transition-colors"
+          >
+            <Copy className="w-3.5 h-3.5" />
+            Duplicate
+          </button>
+          {campaign.status !== "cancelled" && (
             <button
-              onClick={refetch}
-              className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold rounded-xl bg-slate-900 text-white hover:bg-slate-800 transition-all"
+              onClick={handleToggleRun}
+              disabled={actionBusy}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 transition-colors disabled:opacity-50"
             >
-              Retry
+              {actionBusy ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : campaign.status === "active" ? (
+                <Pause className="w-4 h-4" />
+              ) : (
+                <Play className="w-4 h-4" />
+              )}
+              {campaign.status === "active" ? "Pause" : "Start campaign"}
             </button>
+          )}
+        </div>
+      </header>
+
+      {/* Tabs */}
+      <div className="flex items-center gap-6 border-b border-slate-200">
+        <button
+          onClick={() => setTab("calls")}
+          className={`pb-3 text-sm font-medium border-b-2 transition-colors ${
+            tab === "calls"
+              ? "border-indigo-600 text-indigo-600"
+              : "border-transparent text-slate-500 hover:text-slate-800"
+          }`}
+        >
+          Calls ({calls.length})
+        </button>
+        <button
+          onClick={() => setTab("settings")}
+          className={`pb-3 text-sm font-medium border-b-2 transition-colors ${
+            tab === "settings"
+              ? "border-indigo-600 text-indigo-600"
+              : "border-transparent text-slate-500 hover:text-slate-800"
+          }`}
+        >
+          Script and settings
+        </button>
+      </div>
+
+      {tab === "calls" ? (
+        <div className="space-y-4">
+          <p className="text-xs text-slate-500 font-medium">{summaryParts.join(" · ")}</p>
+
+          <CallFiltersBar
+            filters={filters}
+            availableStatuses={availableStatuses}
+            availableOutcomes={availableOutcomes}
+            onChange={setFilters}
+            onExportCsv={handleExportCsv}
+            exportDisabled={filteredCalls.length === 0}
+          />
+
+          <div
+            className={`grid grid-cols-1 gap-5 items-start ${
+              selectedCall ? "xl:grid-cols-[minmax(0,1fr)_380px]" : ""
+            }`}
+          >
+            <div className="space-y-0">
+              <CampaignCallsTable
+                calls={pagedCalls}
+                selectedCallId={selectedCall?.id ?? null}
+                onSelect={(c) => setSelectedCallId(c.id)}
+              />
+              {filteredCalls.length > CALLS_PAGE_SIZE && (
+                <div className="mt-2 rounded-xl overflow-hidden border border-slate-200/80">
+                  <Pagination
+                    currentPage={page}
+                    totalItems={filteredCalls.length}
+                    pageSize={CALLS_PAGE_SIZE}
+                    onPageChange={setPage}
+                  />
+                </div>
+              )}
+            </div>
+
+            {selectedCall && (
+              <CallDetailPanel
+                campaignName={campaign.name}
+                call={selectedCall}
+                onClose={() => setSelectedCallId(null)}
+              />
+            )}
           </div>
-        )
-      ) : !hasCalls ? (
-        <CampaignEmptyState onLaunch={handleLaunch} />
+        </div>
       ) : (
-        <>
-          {/* Top KPI row */}
-          <CampaignKPIs cards={data.kpis} />
-
-          {/* Section 2 — Progress + Performance */}
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            <div className="lg:col-span-1">
-              <CampaignProgress data={data.progress} />
-            </div>
-            <div className="lg:col-span-2">
-              <PerformanceChart data={data.chart} />
-            </div>
-          </div>
-
-          {/* Section 3 — Activity + Insights */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <CampaignTimeline items={data.timeline} />
-            <CampaignInsights insights={data.insights} />
-          </div>
-
-          {/* Section 4 — Funnel */}
-          <CampaignFunnel stages={data.funnel} />
-
-          {/* Section 5 — Recent Calls */}
-          <RecentCallsTable calls={data.recentCalls} onViewDetails={() => toast("Opening call details…")} />
-
-          {/* Section 6 — Settings */}
-          <CampaignSettingsCard settings={data.settings} />
-
-          {/* Bottom — Executive AI Summary */}
-          <ExecutiveSummary summary={data.summary} />
-        </>
+        <CampaignSettingsPanel campaign={campaign} />
       )}
     </div>
   );

@@ -13,9 +13,8 @@ import {
   Bot,
   StickyNote,
 } from 'lucide-react';
-import { CRMContact, CRMSentiment } from '@/types/contacts-crm';
+import { CRMContact } from '@/types/contacts-crm';
 import { LeadScoreBadge, StatusBadge } from './badges';
-import AIRecommendations from './AIRecommendations';
 
 interface ContactDrawerProps {
   contact: CRMContact | null;
@@ -24,12 +23,6 @@ interface ContactDrawerProps {
   onOpenConversation?: (contact: CRMContact) => void;
   onScheduleFollowUp?: (contact: CRMContact) => void;
 }
-
-const SENTIMENT_STYLE: Record<CRMSentiment, { text: string; dot: string }> = {
-  Positive: { text: 'text-emerald-600', dot: 'bg-emerald-500' },
-  Neutral: { text: 'text-slate-500', dot: 'bg-slate-400' },
-  Negative: { text: 'text-rose-600', dot: 'bg-rose-500' },
-};
 
 function InfoRow({ icon, label, children }: { icon?: React.ReactNode; label: string; children: React.ReactNode }) {
   return (
@@ -71,7 +64,6 @@ export default function ContactDrawer({
 
   if (!displayContact) return null;
   const c = displayContact;
-  const sentiment = SENTIMENT_STYLE[c.sentiment];
 
   return (
     <div className="fixed inset-0 z-50">
@@ -138,9 +130,6 @@ export default function ContactDrawer({
             </button>
           </div>
 
-          {/* AI recommendations */}
-          <AIRecommendations recommendations={c.aiRecommendations} conversionProbability={c.conversionProbability} />
-
           {/* Customer information */}
           <div className="rounded-2xl border border-slate-100 bg-slate-50/40 p-5">
             <h3 className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1">Customer Information</h3>
@@ -151,12 +140,6 @@ export default function ContactDrawer({
               <InfoRow icon={<Mail className="w-4 h-4" />} label="Email">{c.email}</InfoRow>
               <InfoRow icon={<Megaphone className="w-4 h-4" />} label="Campaign">{c.assignedCampaign}</InfoRow>
               <InfoRow icon={<Bot className="w-4 h-4" />} label="AI Agent">{c.assignedAgent}</InfoRow>
-              <InfoRow label="Sentiment">
-                <span className={`inline-flex items-center gap-1.5 ${sentiment.text}`}>
-                  <span className={`w-1.5 h-1.5 rounded-full ${sentiment.dot}`} />
-                  {c.sentiment}
-                </span>
-              </InfoRow>
             </div>
           </div>
 

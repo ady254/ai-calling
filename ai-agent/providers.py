@@ -142,7 +142,34 @@ class GoogleLLMProvider:
             or os.getenv("GOOGLE_API_KEY")
         )
         logger.info(f"Initializing Google Gemini LLM (model={model})")
-        return google.LLM(model=model, api_key=api_key)
+        primary = google.LLM(model=model, api_key=api_key)
+
+        fallbacks: list[Any] = []
+        fallback_gemini = os.getenv("GEMINI_FALLBACK_MODEL", "").strip()
+        if fallback_gemini and fallback_gemini != model:
+            logger.info(f"Adding Gemini fallback model={fallback_gemini}")
+            fallbacks.append(google.LLM(model=fallback_gemini, api_key=api_key))
+
+        openai_key = os.getenv("OPENAI_API_KEY", "").strip()
+        if openai_key:
+            try:
+                from livekit.plugins import openai
+
+                openai_model = os.getenv("OPENAI_FALLBACK_MODEL", "gpt-4o-mini")
+                logger.info(f"Adding OpenAI fallback LLM (model={openai_model})")
+                fallbacks.append(openai.LLM(model=openai_model, api_key=openai_key))
+            except (ImportError, AttributeError):
+                logger.warning("OpenAI LiveKit plugin not available for LLM fallback")
+
+        if fallbacks:
+            try:
+                from livekit.agents.llm import FallbackAdapter
+
+                return FallbackAdapter([primary, *fallbacks])
+            except (ImportError, AttributeError):
+                logger.warning("FallbackAdapter not available in installed livekit-agents; using primary LLM only")
+
+        return primary
 
     async def complete(self, messages: list[dict[str, Any]], **kwargs: Any) -> str:
         return ""
