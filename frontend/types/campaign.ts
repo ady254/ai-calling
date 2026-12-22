@@ -15,6 +15,9 @@ export interface Campaign {
     created_at: string;
     updated_at: string;
     contact_count: number;
+    calls_count?: number;
+    avg_duration_seconds?: number | null;
+    last_run_at?: string | null;
 }
 
 export interface CampaignCreate {

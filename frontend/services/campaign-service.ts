@@ -62,7 +62,6 @@ export const getCampaignProgress = async (campaignId: string) => {
 export interface CampaignAnalyticsResponse {
     header: { name: string; status: string; createdAt: string | null; updatedAt: string | null };
     kpis: unknown[];
-    funnel: unknown[];
     progress: {
         completed: number;
         total: number;

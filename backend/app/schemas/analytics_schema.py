@@ -19,19 +19,12 @@ class KPIItem(BaseModel):
     hint: Optional[str] = None
 
 
-class FunnelStep(BaseModel):
-    id: str
-    label: str
-    value: int
-
-
 class RecentCallItem(BaseModel):
     id: str
     customer: str
     duration: str
     outcome: str
     leadScore: int = 0
-    sentiment: str = "Neutral"
     nextAction: str = "Follow-up"
 
 
@@ -73,7 +66,6 @@ class CampaignSettingsAnalytics(BaseModel):
 class CampaignAnalytics(BaseModel):
     header: CampaignHeaderAnalytics
     kpis: List[KPIItem]
-    funnel: List[FunnelStep]
     progress: CampaignProgressAnalytics
     recentCalls: List[RecentCallItem]
     timeline: List[TimelineEvent]
@@ -92,14 +84,6 @@ class CallHeaderDetail(BaseModel):
     date: Optional[str] = None
 
 
-class IntelligenceItem(BaseModel):
-    id: str
-    label: str
-    value: str
-    tone: Optional[str] = None
-    progress: Optional[int] = None
-
-
 class CallRecordingDetail(BaseModel):
     url: Optional[str] = None
     durationSeconds: int = 0
@@ -116,7 +100,6 @@ class TranscriptSegment(BaseModel):
 class CallDetailOut(BaseModel):
     header: CallHeaderDetail
     kpis: List[KPIItem]
-    intelligence: List[IntelligenceItem]
     recording: Optional[CallRecordingDetail] = None
     summary: Optional[List[str]] = None
     transcript: Optional[List[TranscriptSegment]] = None

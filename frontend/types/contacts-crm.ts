@@ -1,7 +1,3 @@
-// Prop-driven data contracts for the AI-powered CRM Contacts page.
-// Components consume these shapes only — the page can later swap mock data
-// for backend records without touching presentation code.
-
 export type CRMStatus =
   | 'new'
   | 'contacted'
@@ -11,12 +7,10 @@ export type CRMStatus =
   | 'won'
   | 'lost';
 
-export type CRMSentiment = 'Positive' | 'Neutral' | 'Negative';
-
 export interface ContactNote {
   id: string;
   text: string;
-  time: string; // e.g. "2 days ago"
+  time: string;
 }
 
 export interface CRMContact {
@@ -26,19 +20,17 @@ export interface CRMContact {
   phone: string;
   email: string;
   industry: string;
-  leadScore: number; // 0-100
+  leadScore: number;
   status: CRMStatus;
-  lastContact: string | null; // ISO string, null if never contacted
+  lastContact: string | null;
   assignedAgent: string;
   nextAction: string;
   tags: string[];
-  // Drawer detail fields
   assignedCampaign: string;
   lastCallSummary: string;
-  sentiment: CRMSentiment;
   nextFollowUp: string;
   notes: ContactNote[];
-  conversionProbability: number; // 0-100
+  conversionProbability: number;
   aiRecommendations: string[];
 }
 
@@ -72,10 +64,10 @@ export interface FilterOption {
 
 export interface ContactFilterConfig {
   statuses: FilterOption[];
-  scoreRanges: FilterOption[]; // ids like "0-25"
+  scoreRanges: FilterOption[];
   industries: FilterOption[];
   tags: FilterOption[];
-  lastContacted: FilterOption[]; // ids: today | yesterday | 7d | 30d
+  lastContacted: FilterOption[];
 }
 
 export interface ContactFilters {

@@ -22,12 +22,8 @@ import {
 // so a client never lands on a fabricated dashboard.
 const navItems = [
   { name: "Home", href: "/dashboard", icon: Home },
-  // { name: "Analytics", href: "/dashboard/analytics", icon: FileText },   // no backend — hidden
-  { name: "Live Call", href: "/dashboard/calls", icon: PhoneCall },
-  { name: "Call logs", href: "/dashboard/call-logs", icon: Book },
   { name: "Campaigns", href: "/dashboard/campaigns", icon: MessageSquare },
   { name: "Contacts", href: "/dashboard/contacts", icon: Book },
-  { name: "Integrations", href: "/dashboard/integrations", icon: Cpu },
   // { name: "Workflow Management", href: "/dashboard/workflows", icon: GitMerge }, // no backend — hidden
   { name: "Agent Configuration", href: "/dashboard/agents", icon: Puzzle },
   { name: "Settings", href: "/dashboard/settings", icon: Settings },
@@ -53,9 +49,8 @@ export default function Sidebar({ isOpen = false, onClose }: SidebarProps) {
       )}
 
       <div
-        className={`fixed inset-y-0 left-0 z-50 w-64 bg-white lg:bg-white/80 lg:backdrop-blur-xl border-r border-[#6366f1]/10 flex flex-col pt-6 font-sans transform transition-transform duration-300 ease-in-out lg:static lg:h-screen lg:translate-x-0 ${
-          isOpen ? "translate-x-0" : "-translate-x-full"
-        }`}
+        className={`fixed inset-y-0 left-0 z-50 w-64 bg-white lg:bg-white/80 lg:backdrop-blur-xl border-r border-[#6366f1]/10 flex flex-col pt-6 font-sans transform transition-transform duration-300 ease-in-out lg:static lg:h-screen lg:translate-x-0 ${isOpen ? "translate-x-0" : "-translate-x-full"
+          }`}
       >
         {/* Logo Section */}
         <div className="flex items-center justify-between px-6 pb-8">

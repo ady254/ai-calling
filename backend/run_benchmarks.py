@@ -5,8 +5,8 @@ import json
 import csv
 import statistics
 
-TOKEN = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxODQzYzY0Mi02ZTZhLTRjYTktYjQ0Zi0wZTlmMTkzYjg2N2QiLCJleHAiOjE3OTAzNjE4Njh9.8ahXLHogw6sXSFeYr9IKmaJ1iYwQoSaXC9sFQ9ehMhk'
-os.environ["API_TOKEN"] = TOKEN
+
+os.environ["API_TOKEN"]
 
 concurrencies = [10, 25, 50, 100]
 results = {}

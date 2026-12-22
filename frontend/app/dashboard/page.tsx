@@ -1,23 +1,19 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Loader2 } from "lucide-react";
+import Link from "next/link";
+import {
+  Loader2,
+  PhoneCall,
+  CheckCircle2,
+  XCircle,
+  Clock,
+  Megaphone,
+  Users,
+  RefreshCw,
+} from "lucide-react";
 import { api } from "@/services/api";
-
-import KPICards from "@/components/dashboard/overview/KPICards";
-import PerformanceChart from "@/components/dashboard/overview/PerformanceChart";
-import AIActivityCard from "@/components/dashboard/overview/AIActivityCard";
-import RecentActivity from "@/components/dashboard/overview/RecentActivity";
-import AIInsights from "@/components/dashboard/overview/AIInsights";
-import ExecutiveSummary from "@/components/dashboard/overview/ExecutiveSummary";
 import EmptyState from "@/components/dashboard/overview/EmptyState";
-
-import { DashboardData } from "@/types/overview";
-import { 
-  mockDashboardData, 
-  emptyDashboardData, 
-  generateChartData 
-} from "@/utils/mockOverviewData";
 
 interface AnalyticsData {
   total_calls: number;
@@ -29,199 +25,169 @@ interface AnalyticsData {
   call_trends: { date: string; calls: number }[];
 }
 
+function formatDuration(seconds: number): string {
+  const s = Math.round(seconds || 0);
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  return m > 0 ? `${m}m ${rem}s` : `${rem}s`;
+}
+
 export default function Dashboard() {
-  const [data, setData] = useState<DashboardData>(mockDashboardData);
-  const [realApiData, setRealApiData] = useState<AnalyticsData | null>(null);
-  
-  // Data Modes: 
-  // - 'mock': high fidelity mock data
-  // - 'api': actual data from the database mapped to the new layout
-  // - 'empty': empty state (active_campaigns = 0)
-  // Real backend data only (the mock/empty dev toggle was removed).
-  const [dataMode] = useState<'mock' | 'api' | 'empty'>('api');
-  const [loading, setLoading] = useState(false);
+  const [stats, setStats] = useState<AnalyticsData | null>(null);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Generate 90 days chart data once
-  const [chartData] = useState(generateChartData());
+  const fetchDashboard = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await api.get<AnalyticsData>("/call/analytics");
+      setStats(res.data);
+    } catch (err: any) {
+      setError(err?.response?.data?.detail || err?.message || "Failed to load analytics");
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    if (dataMode !== 'api') {
-      setError(null);
-      if (dataMode === 'mock') {
-        setData(mockDashboardData);
-      } else {
-        setData(emptyDashboardData);
-      }
-      return;
-    }
-
-    const fetchDashboard = async () => {
-      setLoading(true);
-      setError(null);
-      try {
-        const res = await api.get("/call/analytics");
-        const apiData: AnalyticsData = res.data;
-        setRealApiData(apiData);
-
-        // Map the backend data onto our DashboardData structure
-        const avgDuration = Math.round(apiData.average_duration_seconds || 0);
-        const avgMin = Math.floor(avgDuration / 60);
-        const avgSec = avgDuration % 60;
-        const durationStr = avgMin > 0 ? `${avgMin}m ${avgSec}s` : `${avgSec}s`;
-
-        const mappedData: DashboardData = {
-          kpiCards: [
-            {
-              id: 'ai-calls-today',
-              title: 'AI Calls Today',
-              value: apiData.total_calls || 0,
-              change: '+18% vs yesterday',
-              changeType: 'positive',
-              iconName: 'phone'
-            },
-            {
-              id: 'meetings-booked',
-              title: 'Meetings Booked',
-              value: Math.round((apiData.total_calls || 0) * 0.08), // mock derived meetings
-              change: 'Today\'s confirmed meetings',
-              changeType: 'neutral',
-              iconName: 'calendar-check'
-            },
-            {
-              id: 'qualified-leads',
-              title: 'Qualified Leads',
-              value: apiData.total_contacts || 0,
-              infoText: 'Lead score > 75',
-              iconName: 'users'
-            },
-            {
-              id: 'conversion-rate',
-              title: 'Conversion Rate',
-              value: apiData.total_calls > 0 
-                ? `${((apiData.completed_calls / apiData.total_calls) * 100).toFixed(1)}%` 
-                : '0.0%',
-              change: 'Answered → Qualified',
-              changeType: 'neutral',
-              iconName: 'trending-up'
-            },
-            {
-              id: 'ai-cost-today',
-              title: 'AI Cost Today',
-              value: `$${((apiData.total_calls || 0) * 0.08).toFixed(2)}`,
-              change: 'Twilio + LLM + Voice',
-              changeType: 'neutral',
-              iconName: 'wallet'
-            },
-            {
-              id: 'estimated-pipeline',
-              title: 'Estimated Pipeline',
-              value: `$${((apiData.total_calls || 0) * 250).toLocaleString()}`,
-              change: '↑ 14% this week',
-              changeType: 'positive',
-              infoText: 'Potential business generated',
-              iconName: 'trending-up',
-              isHero: true
-            }
-          ],
-          activity: {
-            completed: apiData.completed_calls || 0,
-            inProgress: apiData.total_calls - apiData.completed_calls - apiData.failed_calls > 0 
-              ? apiData.total_calls - apiData.completed_calls - apiData.failed_calls 
-              : 0,
-            waiting: 0,
-            failed: apiData.failed_calls || 0,
-            averageDuration: durationStr
-          },
-          // Fallback to high fidelity activity list and insights from mock structure
-          recentActivity: mockDashboardData.recentActivity,
-          insights: mockDashboardData.insights,
-          executiveSummary: {
-            title: "Today's Executive Summary",
-            body: `Today your AI workforce completed ${apiData.total_calls || 0} outbound conversations. ${apiData.completed_calls || 0} calls completed successfully with an average duration of ${durationStr}. Success rate of completed conversations is ${apiData.total_calls > 0 ? ((apiData.completed_calls / apiData.total_calls) * 100).toFixed(1) : 0}%.`,
-            footer: 'Generated automatically by V3 AI'
-          }
-        };
-
-        setData(mappedData);
-      } catch (err: any) {
-        setError(err.response?.data?.detail || err.message);
-        // Fallback to mock on API error
-        setData(mockDashboardData);
-      } finally {
-        setLoading(false);
-      }
-    };
-
     fetchDashboard();
-  }, [dataMode]);
-
-  const activeCampaignsCount = dataMode === 'empty' 
-    ? 0 
-    : (dataMode === 'api' && realApiData ? realApiData.active_campaigns : 3);
+  }, []);
 
   const getGreeting = () => {
     const hour = new Date().getHours();
-    if (hour < 12) return 'Good Morning';
-    if (hour < 18) return 'Good Afternoon';
-    return 'Good Evening';
+    if (hour < 12) return "Good Morning";
+    if (hour < 18) return "Good Afternoon";
+    return "Good Evening";
   };
+
+  const hasData =
+    stats &&
+    (stats.total_calls > 0 || stats.active_campaigns > 0 || stats.total_contacts > 0);
+
+  const maxTrend = stats?.call_trends?.length
+    ? Math.max(...stats.call_trends.map((d) => d.calls), 1)
+    : 1;
 
   return (
     <div className="w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 space-y-8 pb-10">
-      
-      {/* Header */}
       <header className="pb-6 border-b border-slate-100">
         <h1 className="text-3xl md:text-4xl font-semibold text-slate-800 tracking-tight font-sans">
           {getGreeting()}
         </h1>
         <p className="text-slate-500 mt-2 text-sm md:text-base font-medium max-w-2xl">
-          Here&apos;s how your AI workforce is performing today.
+          Live summary of your outbound calls, campaigns, and contacts.
         </p>
       </header>
 
-      {/* API Loader / Error alerts */}
-      {loading && (
-        <div className="w-full flex items-center justify-center py-6 bg-indigo-50/20 border border-indigo-100/50 rounded-2xl">
+      {loading ? (
+        <div className="w-full flex items-center justify-center py-20">
           <div className="flex items-center gap-2 text-indigo-500 text-sm font-semibold">
             <Loader2 className="w-4 h-4 animate-spin" />
-            <span>Fetching backend analytics...</span>
+            <span>Loading analytics…</span>
           </div>
         </div>
-      )}
-
-      {error && (
-        <div className="w-full p-4 bg-rose-50 border border-rose-100 rounded-2xl text-rose-800 text-xs font-medium">
-          Failed to fetch real-time backend statistics: {error}. Falling back to default dashboard mock.
+      ) : error || !stats ? (
+        <div className="w-full bg-white rounded-2xl border border-slate-200/70 p-10 text-center">
+          <p className="text-sm font-semibold text-slate-700 mb-1">Couldn&apos;t load dashboard analytics</p>
+          <p className="text-xs text-slate-400 mb-5">{error || "Unable to reach the backend."}</p>
+          <button
+            onClick={fetchDashboard}
+            className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold rounded-xl bg-slate-900 text-white hover:bg-slate-800 transition-all"
+          >
+            <RefreshCw className="w-4 h-4" />
+            Retry
+          </button>
         </div>
-      )}
-
-      {/* Main Dashboard Layout */}
-      {activeCampaignsCount === 0 ? (
+      ) : !hasData ? (
         <EmptyState />
       ) : (
         <div className="space-y-8">
-          {/* Top KPI statistics cards grid */}
-          <KPICards cards={data.kpiCards} />
-
-          {/* Second section: Activity list + line chart */}
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            <div className="lg:col-span-1">
-              <AIActivityCard activity={data.activity} />
-            </div>
-            <div className="lg:col-span-2">
-              <PerformanceChart data={chartData} />
-            </div>
+          {/* Real KPIs */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+            {[
+              {
+                label: "Total Calls",
+                value: stats.total_calls.toLocaleString(),
+                icon: <PhoneCall className="w-5 h-5 text-indigo-500" />,
+              },
+              {
+                label: "Completed Calls",
+                value: stats.completed_calls.toLocaleString(),
+                icon: <CheckCircle2 className="w-5 h-5 text-emerald-500" />,
+              },
+              {
+                label: "Failed Calls",
+                value: stats.failed_calls.toLocaleString(),
+                icon: <XCircle className="w-5 h-5 text-rose-500" />,
+              },
+              {
+                label: "Average Duration",
+                value: formatDuration(stats.average_duration_seconds),
+                icon: <Clock className="w-5 h-5 text-indigo-500" />,
+              },
+              {
+                label: "Active Campaigns",
+                value: stats.active_campaigns.toLocaleString(),
+                icon: <Megaphone className="w-5 h-5 text-indigo-500" />,
+              },
+              {
+                label: "Total Contacts",
+                value: stats.total_contacts.toLocaleString(),
+                icon: <Users className="w-5 h-5 text-indigo-500" />,
+              },
+            ].map((card) => (
+              <div
+                key={card.label}
+                className="rounded-2xl bg-white p-6 border border-slate-200/70 shadow-[0_12px_35px_-18px_rgba(15,23,42,0.24)] flex items-start justify-between"
+              >
+                <div>
+                  <span className="text-slate-400 font-medium text-sm">{card.label}</span>
+                  <div className="text-3xl font-semibold text-slate-800 mt-2 tracking-tight tabular-nums">
+                    {card.value}
+                  </div>
+                </div>
+                <div className="w-10 h-10 rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-center">
+                  {card.icon}
+                </div>
+              </div>
+            ))}
           </div>
 
-          {/* Third section: Timeline events + AI insights */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <RecentActivity activities={data.recentActivity} />
-            <AIInsights insights={data.insights} />
+          {/* Real 7-day call volume */}
+          <div className="bg-white rounded-2xl border border-slate-200/70 p-6 shadow-[0_12px_35px_-18px_rgba(15,23,42,0.24)]">
+            <div className="flex items-center justify-between mb-6">
+              <div>
+                <h2 className="text-base font-semibold text-slate-800">Last 7 Days Call Volume</h2>
+                <p className="text-xs text-slate-400 mt-1">Actual outbound calls logged per day.</p>
+              </div>
+              <Link
+                href="/dashboard/campaigns"
+                className="text-xs font-semibold text-indigo-600 hover:text-indigo-700"
+              >
+                View Campaigns →
+              </Link>
+            </div>
+            <div className="grid grid-cols-7 gap-3 items-end h-40 pt-4">
+              {stats.call_trends.map((pt) => {
+                const pct = Math.round((pt.calls / maxTrend) * 100);
+                return (
+                  <div key={pt.date} className="flex flex-col items-center gap-2 h-full justify-end">
+                    <span className="text-xs font-semibold text-slate-600 tabular-nums">
+                      {pt.calls}
+                    </span>
+                    <div className="w-full max-w-[44px] bg-slate-100 rounded-lg h-24 flex items-end overflow-hidden">
+                      <div
+                        className="w-full bg-indigo-500 rounded-lg transition-all"
+                        style={{ height: `${Math.max(pct, pt.calls > 0 ? 8 : 0)}%` }}
+                      />
+                    </div>
+                    <span className="text-[11px] text-slate-400 font-medium">{pt.date}</span>
+                  </div>
+                );
+              })}
+            </div>
           </div>
-
-          {/* Bottom section: Automated brief summaries */}
-          <ExecutiveSummary summary={data.executiveSummary} />
         </div>
       )}
     </div>

@@ -76,7 +76,6 @@ async def test_get_campaign_analytics_success():
         name="Alice Doe",
         lead_score=85,
         pipeline_stage="won",
-        ai_insights={"sentiment": "Positive"},
     )
     res_contacts = MagicMock()
     res_contacts.scalars.return_value.all.return_value = [mock_contact]
@@ -99,12 +98,10 @@ async def test_get_campaign_analytics_success():
     assert analytics.header.status == "running"
     assert analytics.progress.completed == 1
     assert analytics.progress.total == 1
-    assert len(analytics.kpis) == 6
-    assert len(analytics.funnel) == 6
+    assert len(analytics.kpis) == 4
     assert len(analytics.recentCalls) == 1
     assert analytics.recentCalls[0].customer == "Alice Doe"
     assert analytics.recentCalls[0].outcome == "Appointment"
-    assert analytics.recentCalls[0].sentiment == "Positive"
 
 
 @pytest.mark.asyncio
@@ -135,7 +132,6 @@ async def test_get_call_detail_success():
         company="Acme Corp",
         phone_number="+15551234567",
         lead_score=90,
-        ai_insights={"sentiment": "Positive", "buying_intent": "High"},
     )
     mock_campaign = Campaign(
         id=campaign_id,

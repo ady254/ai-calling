@@ -53,6 +53,9 @@ class CampaignOut(BaseModel):
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
     contact_count: int = 0
+    calls_count: int = 0
+    avg_duration_seconds: Optional[float] = None
+    last_run_at: Optional[datetime] = None
 
     class Config:
         from_attributes = True

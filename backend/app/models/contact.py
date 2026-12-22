@@ -54,12 +54,6 @@ class Contact(Base):
     lead_score = Column(Integer, nullable=True, index=True)  # 0-100 (AI + rules)
     pipeline_stage = Column(String(20), nullable=False, server_default="new", index=True)
 
-    # Display-only AI output — evolves without a migration. Shape:
-    # {"sentiment": "Positive", "conversion_probability": 82,
-    #  "buying_intent": "High", "score_reason": "...",
-    #  "recommendations": [...], "assigned_agent": "...", "next_follow_up": "..."}
-    ai_insights = Column(JSONB, nullable=False, server_default="{}")
-
     # Timestamps
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
     updated_at = Column(

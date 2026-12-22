@@ -13,9 +13,36 @@ import ContactsTable, { QuickAction } from "@/components/dashboard/contacts/Cont
 import BulkActionBar, { BulkAction } from "@/components/dashboard/contacts/BulkActionBar";
 import ContactDrawer from "@/components/dashboard/contacts/ContactDrawer";
 import AddContactModal, { ContactFormData } from "@/components/dashboard/contacts/AddContactModal";
+import Pagination, { paginateItems } from "@/components/ui/Pagination";
 
-import { CRMContact, ContactKPI, PipelineStage, ContactFilters, EMPTY_FILTERS } from "@/types/contacts-crm";
-import { mockContactsData } from "@/utils/mockContacts";
+const CONTACTS_PAGE_SIZE = 20;
+
+import { CRMContact, ContactKPI, PipelineStage, ContactFilterConfig, ContactFilters, EMPTY_FILTERS } from "@/types/contacts-crm";
+
+const DEFAULT_FILTER_CONFIG: ContactFilterConfig = {
+  statuses: [
+    { id: "new", label: "New" },
+    { id: "contacted", label: "Contacted" },
+    { id: "interested", label: "Interested" },
+    { id: "qualified", label: "Qualified" },
+    { id: "booked", label: "Booked" },
+    { id: "won", label: "Won" },
+    { id: "lost", label: "Lost" },
+  ],
+  scoreRanges: [
+    { id: "75-100", label: "75 – 100 (Hot)" },
+    { id: "50-74", label: "50 – 74 (Warm)" },
+    { id: "0-49", label: "0 – 49 (Cold)" },
+  ],
+  industries: [],
+  tags: [],
+  lastContacted: [
+    { id: "today", label: "Today" },
+    { id: "yesterday", label: "Yesterday" },
+    { id: "7d", label: "Last 7 days" },
+    { id: "30d", label: "Last 30 days" },
+  ],
+};
 import {
   getCRMContacts,
   getContactKPIs,
@@ -119,7 +146,7 @@ function buildSearchPredicates(query: string): ((c: CRMContact) => boolean)[] {
 
 export default function ContactsPageClient() {
   // Static UI config only (the filter dropdown option lists) — not business data.
-  const filterConfig = mockContactsData.filterConfig;
+  const filterConfig = DEFAULT_FILTER_CONFIG;
   // Real data only. Starts empty and is populated from the backend; we never
   // seed the table with mock contacts, so what you see is what's in your DB and
   // what the campaign builder will call.
@@ -127,6 +154,11 @@ export default function ContactsPageClient() {
   const [kpis, setKpis] = useState<ContactKPI[]>([]);
   const [pipeline, setPipeline] = useState<PipelineStage[]>([]);
   const [filters, setFilters] = useState<ContactFilters>(EMPTY_FILTERS);
+  const [page, setPage] = useState(1);
+
+  useEffect(() => {
+    setPage(1);
+  }, [filters]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [drawerContact, setDrawerContact] = useState<CRMContact | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -349,7 +381,6 @@ export default function ContactsPageClient() {
         tags,
         assignedCampaign: "Unassigned",
         lastCallSummary: "No calls yet.",
-        sentiment: "Neutral",
         nextFollowUp: "Not scheduled",
         notes: [],
         conversionProbability: form.leadScore,
@@ -491,14 +522,26 @@ export default function ContactsPageClient() {
                   </button>
                 </div>
               ) : (
-                <ContactsTable
-                  contacts={filtered}
-                  selectedIds={visibleSelected}
-                  onToggleSelect={toggleSelect}
-                  onToggleSelectAll={toggleSelectAll}
-                  onRowClick={setDrawerContact}
-                  onQuickAction={handleQuickAction}
-                />
+                <div className="space-y-3">
+                  <ContactsTable
+                    contacts={paginateItems(filtered, page, CONTACTS_PAGE_SIZE)}
+                    selectedIds={visibleSelected}
+                    onToggleSelect={toggleSelect}
+                    onToggleSelectAll={toggleSelectAll}
+                    onRowClick={setDrawerContact}
+                    onQuickAction={handleQuickAction}
+                  />
+                  {filtered.length > CONTACTS_PAGE_SIZE && (
+                    <div className="rounded-xl overflow-hidden border border-slate-200/80">
+                      <Pagination
+                        currentPage={page}
+                        totalItems={filtered.length}
+                        pageSize={CONTACTS_PAGE_SIZE}
+                        onPageChange={setPage}
+                      />
+                    </div>
+                  )}
+                </div>
               )}
             </div>
           </div>
