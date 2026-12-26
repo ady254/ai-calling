@@ -63,16 +63,10 @@ async def test_process_campaign_orchestration_loop():
     mock_redis = AsyncMock()
     mock_redis.get.return_value = None  # Not paused/cancelled
 
-    # Return contact_1 once, then None to stop loop
-    pending_sequence = [contact_1, None]
-
-    async def fake_fetch(_camp_id):
-        return pending_sequence.pop(0)
-
     with (
         patch("app.services.campaign_executor._finalize_campaign", new_callable=AsyncMock) as mock_finalize,
         patch("app.services.campaign_executor._check_control_flag", new_callable=AsyncMock) as mock_check,
-        patch("app.services.campaign_executor._fetch_next_pending_contact", side_effect=fake_fetch) as mock_fetch,
+        patch("app.services.campaign_executor._fetch_all_pending", new_callable=AsyncMock, return_value=[contact_1]) as mock_fetch,
         patch("app.services.campaign_executor._mark_calling", new_callable=AsyncMock) as mock_mark,
         patch("app.services.campaign_executor._call_single_contact", new_callable=AsyncMock) as mock_call,
         patch("app.services.campaign_executor._wait_for_contact_resolution", new_callable=AsyncMock) as mock_wait,

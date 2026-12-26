@@ -10,6 +10,7 @@
 - Persistent project memory (`AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/TODO.md`).
 - Removed all frontend mock data files (`frontend/utils/mock*.ts`), dead mock pages (`analytics`, `workflows`), standalone `/dashboard/call-logs` & `/dashboard/calls`, AI sentiment fields/columns, "View Sample Intelligence", `contacts.ai_insights` DB column (`0007_drop_contact_ai_insights`), and hardcoded mock AI sections.
 - Rebuilt Campaigns list and Campaign Details UI with integrated call logs table, filters, CSV export, and right-hand call detail panel (real audio player, outcome/summary, transcript, Copy/Download), backed by tenant-scoped `CampaignCallsService` (`GET /call/campaign/{campaign_id}/calls`) and aggregated call stats in `CampaignRepository.list_by_business`.
+- Built industry-aware `PromptAssembler` + `template_registry` (`backend/app/services/prompt_assembler.py`, `backend/app/services/template_registry.py`) with `GET /agent/templates`, zero-cost `POST /agent/prompt/assemble`, rate-limited `POST /agent/prompt/generate`, and embedded `PromptBuilderPanel` inside Agent Configuration (plus Hindi/Arabic options).
 
 ---
 

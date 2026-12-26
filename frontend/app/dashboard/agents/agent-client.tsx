@@ -8,6 +8,7 @@ import { Card } from "../../../components/ui/card";
 import { Button } from "../../../components/ui/button";
 import { Plus, User, Mic, Settings, Trash2, Edit2, Play, Languages, Loader2 } from "lucide-react";
 import { AgentCreate } from "../../../types/agent";
+import PromptBuilderPanel from "../../../components/agents/PromptBuilderPanel";
 
 const ELEVENLABS_VOICES = [
     { name: "Rachel (Calm)", id: "21m00Tcm4TlvDq8ikWAM" },
@@ -245,7 +246,9 @@ export default function AgentConfigurationClient() {
                                         value={formData.language}
                                         onChange={e => setFormData({...formData, language: e.target.value})}
                                     >
-                                        <option value="en">English (US)</option>
+                                        <option value="en">English</option>
+                                        <option value="hi">Hindi</option>
+                                        <option value="ar">Arabic</option>
                                         <option value="es">Spanish</option>
                                         <option value="fr">French</option>
                                         <option value="de">German</option>
@@ -262,6 +265,14 @@ export default function AgentConfigurationClient() {
                                     onChange={e => setFormData({...formData, description: e.target.value})}
                                 />
                             </div>
+
+                            <PromptBuilderPanel
+                                agentName={formData.name}
+                                language={formData.language || "en"}
+                                onApplyPrompt={(systemPrompt) =>
+                                    setFormData((prev) => ({ ...prev, system_prompt: systemPrompt }))
+                                }
+                            />
 
                             <div className="space-y-2">
                                 <label className="text-sm font-bold text-slate-700 uppercase tracking-wider ml-1">System Prompt *</label>
