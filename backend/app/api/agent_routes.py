@@ -22,6 +22,15 @@ except ImportError:
     _ElevenLabsClient = None  # type: ignore[assignment,misc]
 
 from app.schemas.agent_schema import AgentCreate, AgentUpdate, AgentOut
+from app.schemas.prompt_schema import (
+    AssembledPromptResponse,
+    AssemblePromptRequest,
+    GeneratePromptRequest,
+    IndustryOut,
+    TemplateOut,
+)
+from app.services.prompt_assembler import PromptAssembler
+from app.services.template_registry import list_industries
 from app.services.agent_service import (
     create_agent, get_agents_by_business, get_agent,
     update_agent, delete_agent
@@ -65,6 +74,58 @@ async def list_agents_route(
 ):
     business = await get_user_business(db, user_id)
     return await get_agents_by_business(db, business.id, skip, limit)
+
+# Static prompt-builder routes MUST stay above /{agent_id} so FastAPI doesn't
+# attempt to parse "templates" or "prompt" as a UUID.
+@router.get("/templates", response_model=List[IndustryOut])
+async def list_prompt_templates_route(
+    _user_id: str = Depends(get_current_user),
+):
+    return [
+        IndustryOut(
+            id=ind.id,
+            name=ind.name,
+            description=ind.description,
+            templates=[
+                TemplateOut(
+                    id=tpl.id,
+                    name=tpl.name,
+                    summary=tpl.summary,
+                    default_collect_fields=list(tpl.default_collect_fields),
+                    default_fallback=tpl.default_fallback,
+                )
+                for tpl in ind.templates
+            ],
+        )
+        for ind in list_industries()
+    ]
+
+
+@router.post("/prompt/assemble", response_model=AssembledPromptResponse)
+async def assemble_prompt_route(
+    data: AssemblePromptRequest,
+    db: AsyncSession = Depends(get_db),
+    user_id: str = Depends(get_current_user),
+):
+    business = await get_user_business(db, user_id)
+    if not data.company_name.strip() and business.name:
+        data = data.model_copy(update={"company_name": business.name})
+    return PromptAssembler().assemble(data)
+
+
+@router.post("/prompt/generate", response_model=AssembledPromptResponse)
+@limiter.limit("10/minute")
+async def generate_prompt_route(
+    request: Request,
+    data: GeneratePromptRequest,
+    db: AsyncSession = Depends(get_db),
+    user_id: str = Depends(get_current_user),
+):
+    business = await get_user_business(db, user_id)
+    if not data.company_name.strip() and business.name:
+        data = data.model_copy(update={"company_name": business.name})
+    return await PromptAssembler().generate_with_ai(data)
+
 
 @router.get("/{agent_id}", response_model=AgentOut)
 async def get_agent_route(
