@@ -196,6 +196,7 @@ def init_sentry() -> None:
         return
 
     try:
+        # pyrefly: ignore[missing-import]
         import sentry_sdk
     except ImportError:
         logger.warning("sentry-sdk not installed — error tracking disabled")
@@ -204,9 +205,6 @@ def init_sentry() -> None:
     sentry_sdk.init(
         dsn=settings.SENTRY_DSN,
         environment=settings.ENVIRONMENT,
-        # Never let Sentry attach IPs/cookies/headers on its own; we hand it
-        # only what survives _scrub_event.
-        send_default_pii=False,
         before_send=_scrub_event,
         traces_sampler=_traces_sampler,
     )
