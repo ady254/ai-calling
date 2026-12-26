@@ -14,8 +14,15 @@ from app.dependencies.database import get_db
 from app.dependencies.auth import get_current_user
 from app.dependencies.business import get_user_business
 from app.dependencies.ownership import get_owned_campaign
+from app.repositories import AgentRepository
 
 router = APIRouter()
+
+
+async def _verify_owned_agent(db: AsyncSession, agent_id: UUID, business_id: UUID) -> None:
+    agent = await AgentRepository(db).get_by_id(agent_id)
+    if not agent or agent.business_id != business_id:
+        raise HTTPException(status_code=404, detail="Agent not found")
 
 @router.post("", response_model=CampaignOut)
 @router.post("/", response_model=CampaignOut)
@@ -25,6 +32,8 @@ async def create_campaign_route(
     user_id: str = Depends(get_current_user)
 ):
     business = await get_user_business(db, user_id)
+    if data.agent_id is not None:
+        await _verify_owned_agent(db, data.agent_id, business.id)
     data.business_id = business.id
     return await create_campaign(db, data)
 
@@ -52,6 +61,8 @@ async def update_campaign_route(
     campaign: CampaignOut = Depends(get_owned_campaign),
     db: AsyncSession = Depends(get_db),
 ):
+    if data.agent_id is not None:
+        await _verify_owned_agent(db, data.agent_id, campaign.business_id)
     return await update_campaign(db, campaign_id, data)
 
 @router.delete("/{campaign_id}")

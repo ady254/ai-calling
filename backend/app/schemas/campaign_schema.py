@@ -8,6 +8,7 @@ from app.models.campaign import CampaignStatus
 
 class CampaignCreate(BaseModel):
     business_id: Optional[UUID] = None
+    agent_id: Optional[UUID] = None
     name: str = Field(..., min_length=1, max_length=255)
     description: Optional[str] = None
     objective: Optional[str] = None
@@ -20,6 +21,7 @@ class CampaignCreate(BaseModel):
 
 
 class CampaignUpdate(BaseModel):
+    agent_id: Optional[UUID] = None
     name: Optional[str] = Field(None, min_length=1, max_length=255)
     description: Optional[str] = None
     objective: Optional[str] = None
@@ -41,6 +43,7 @@ class CampaignContactAdd(BaseModel):
 class CampaignOut(BaseModel):
     id: UUID
     business_id: UUID
+    agent_id: Optional[UUID] = None
     name: str
     description: Optional[str] = None
     objective: Optional[str] = None

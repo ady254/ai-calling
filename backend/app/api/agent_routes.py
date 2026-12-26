@@ -247,7 +247,7 @@ async def get_campaign_config_internal(
     # If there's a linked agent, override with agent settings & version
     if campaign.agent_id:
         agent = await get_agent(db, campaign.agent_id)
-        if agent:
+        if agent and agent.business_id == campaign.business_id:
             config["ai_prompt"] = agent.system_prompt
             config["ai_voice"] = agent.voice_id
             config["language"] = agent.language

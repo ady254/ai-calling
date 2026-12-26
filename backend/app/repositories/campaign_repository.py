@@ -107,6 +107,7 @@ class CampaignRepository(BaseRepository[Campaign]):
     async def create(self, data: CampaignCreate) -> Campaign:
         campaign = Campaign(
             business_id=data.business_id,
+            agent_id=data.agent_id,
             name=data.name,
             description=data.description,
             objective=data.objective,
