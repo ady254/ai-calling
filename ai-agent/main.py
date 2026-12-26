@@ -21,6 +21,54 @@ load_dotenv()
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("voice-agent")
 
+_SENSITIVE_KEY_PARTS = (
+    "transcript", "phone", "email", "password", "token",
+    "authorization", "secret", "api_key", "apikey", "dsn", "prompt",
+)
+
+
+def _scrub_sentry_data(obj, depth: int = 0):
+    if depth > 6:
+        return obj
+    if isinstance(obj, dict):
+        return {
+            k: ("[redacted]" if any(p in str(k).lower() for p in _SENSITIVE_KEY_PARTS) else _scrub_sentry_data(v, depth + 1))
+            for k, v in obj.items()
+        }
+    if isinstance(obj, (list, tuple)):
+        return [_scrub_sentry_data(v, depth + 1) for v in obj]
+    return obj
+
+
+def _scrub_sentry_event(event: dict, _hint: dict) -> dict:
+    for section in ("extra", "contexts", "tags"):
+        if section in event:
+            event[section] = _scrub_sentry_data(event[section])
+    return event
+
+
+def _init_sentry() -> None:
+    dsn = os.getenv("SENTRY_DSN", "").strip()
+    if not dsn:
+        logger.info("SENTRY_DSN not set — error tracking disabled")
+        return
+    try:
+        # pyrefly: ignore[missing-import]
+        import sentry_sdk
+    except ImportError:
+        logger.warning("sentry-sdk not installed — error tracking disabled")
+        return
+    sentry_sdk.init(
+        dsn=dsn,
+        environment=os.getenv("ENVIRONMENT", "development"),
+        before_send=_scrub_sentry_event,
+    )
+    sentry_sdk.set_tag("service", "ai-agent")
+    logger.info("Sentry initialized for ai-agent")
+
+
+_init_sentry()
+
 BACKEND_URL = os.getenv("BACKEND_URL", "http://localhost:8000")
 INTERNAL_API_KEY = os.getenv("INTERNAL_API_KEY", "dev-internal-key-change-me")
 ELEVENLABS_VOICE_ID = os.getenv("ELEVENLABS_VOICE_ID", "qtqlHrXyBpEXHx2JBPgx")
