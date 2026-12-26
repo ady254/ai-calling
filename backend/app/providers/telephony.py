@@ -100,14 +100,26 @@ class TwilioProvider:
 
             status_callback_url = f"{base}/call/twilio/status-callback"
 
-            call = client.calls.create(
-                to=to,
-                from_=self.from_number,
-                url=twiml_url,
-                status_callback=status_callback_url,
-                status_callback_event=["initiated", "ringing", "answered", "completed"],
-                status_callback_method="POST",
-            )
+            try:
+                call = client.calls.create(
+                    to=to,
+                    from_=self.from_number,
+                    url=twiml_url,
+                    status_callback=status_callback_url,
+                    status_callback_event=["initiated", "ringing", "answered", "completed"],
+                    status_callback_method="POST",
+                )
+            except Exception as trial_err:
+                if "trial accounts have limited parameter access" not in str(trial_err).lower():
+                    raise
+                logger.warning(
+                    "Twilio trial rejected status_callback parameters; retrying with basic call parameters"
+                )
+                call = client.calls.create(
+                    to=to,
+                    from_=self.from_number,
+                    url=twiml_url,
+                )
             masked = _mask_phone(to)
             logger.info(f"Initiated Twilio call to {masked}, SID: {call.sid}")
             return {
