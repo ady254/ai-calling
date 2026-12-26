@@ -34,9 +34,7 @@ services:
   postgres:
     profiles: ["disabled"]
 
-  # Disable local redis — using Upstash (managed cloud) instead
-  redis:
-    profiles: ["disabled"]
+  # Local redis stays enabled (REDIS_URL=redis://redis:6379)
 
   # Disable local frontend container — hosted on Vercel
   frontend:
