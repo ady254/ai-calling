@@ -41,7 +41,23 @@ async def validate_twilio_signature(request: Request) -> bool:
     form = await request.form()
     params = dict(form)
     signature = request.headers.get("X-Twilio-Signature", "")
-    return validator.validate(url, params, signature)
+    if validator.validate(url, params, signature):
+        return True
+
+    # Fallback: validate against the canonical BASE_URL + path/query in case
+    # reverse-proxy headers (e.g. Caddy X-Forwarded-Host/Proto) differ from
+    # the exact URL Twilio signed. Still cryptographically verifies the HMAC.
+    if settings.BASE_URL:
+        canonical = f"{settings.BASE_URL.rstrip('/')}{request.url.path}"
+        if request.url.query:
+            canonical = f"{canonical}?{request.url.query}"
+        if canonical != url and validator.validate(canonical, params, signature):
+            return True
+
+    logger.warning(
+        f"Twilio signature mismatch (reconstructed_url={url}, has_sig={bool(signature)})"
+    )
+    return False
 
 
 def generate_twiml(campaign_id: Optional[str] = None, contact_id: Optional[str] = None) -> str:
