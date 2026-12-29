@@ -142,6 +142,12 @@ class CampaignRepository(BaseRepository[Campaign]):
         return await self.get_with_count(campaign_id)
 
     async def delete(self, campaign_id: UUID) -> bool:
+        await self._session.execute(
+            sa_delete(CallLog).where(CallLog.campaign_id == campaign_id)
+        )
+        await self._session.execute(
+            sa_delete(CampaignContact).where(CampaignContact.campaign_id == campaign_id)
+        )
         stmt = sa_delete(Campaign).where(Campaign.id == campaign_id)
         result = await self._session.execute(stmt)
         await self._session.commit()
