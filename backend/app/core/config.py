@@ -48,6 +48,10 @@ class Settings(BaseSettings):
     TWILIO_ACCOUNT_SID: str = Field(default="", description="Twilio Account SID")
     TWILIO_AUTH_TOKEN: str = Field(default="", description="Twilio Auth Token")
     TWILIO_PHONE_NUMBER: str = Field(default="", description="Twilio phone number (E.164 format)")
+    TWILIO_SKIP_SIGNATURE_VALIDATION: bool = Field(
+        default=False,
+        description="Set true ONLY for Twilio Free Trial accounts that omit X-Twilio-Signature",
+    )
 
     # Internal API key for agent-to-backend communication.
     # Fix #4: There is NO safe default for this value in any environment.

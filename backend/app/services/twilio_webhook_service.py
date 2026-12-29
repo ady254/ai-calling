@@ -23,6 +23,10 @@ async def validate_twilio_signature(request: Request) -> bool:
     Validate that an incoming request genuinely came from Twilio.
     Reconstructs the public URL from X-Forwarded-Proto and X-Forwarded-Host headers.
     """
+    if settings.TWILIO_SKIP_SIGNATURE_VALIDATION:
+        logger.warning("TWILIO_SKIP_SIGNATURE_VALIDATION=true — skipping Twilio signature check")
+        return True
+
     if not settings.TWILIO_AUTH_TOKEN:
         logger.warning("Twilio auth token not configured — skipping signature validation")
         return True
